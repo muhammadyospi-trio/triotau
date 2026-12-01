@@ -6,9 +6,9 @@
 window.APP_CONFIG = {
   // Tempel alamat Web App dari Google Apps Script di antara tanda kutip.
   // Jika dibiarkan kosong, aplikasi berjalan dalam MODE DEMO (data contoh).
-  API_URL: '',
+  API_URL: 'https://script.google.com/macros/s/AKfycby0PkP4tkgUbjLKu1BW1vw_VXWsq-gOa5O5HB8t2VUzTZn08ql01-CqXHjGogFmFVyb/exec',
 
-  NAMA_APP: 'DataPintar',
+  NAMA_APP: 'TRIO TAU',
 
   // Kartu dashboard. format: 'angka' atau 'rupiah'
   KPI: [
