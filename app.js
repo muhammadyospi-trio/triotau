@@ -295,7 +295,7 @@
     $('#fArea').onchange = (e) => { setFilter(e.target.value, ''); };
     if ($('#fDealer')) $('#fDealer').onchange = (e) => { setFilter(S.f.a, e.target.value); };
     if ($('#fReset')) $('#fReset').onclick = () => { S.barMode = ''; setFilter('', ''); };
-    $('.mode-row [data-m]').forEach((b) => (b.onclick = () => { S.barMode = b.dataset.m; S.barAll = false; renderDashboard(); }));
+    $$('.mode-row [data-m]').forEach((b) => (b.onclick = () => { S.barMode = b.dataset.m; S.barAll = false; renderDashboard(); }));
     $('#dashRef').onclick = (e) => { e.preventDefault(); loadDashboard(true); };
     $$('#kpiSeg button').forEach((b) => (b.onclick = () => { S.kpiSel = b.dataset.k; $$('#kpiSeg button').forEach((x) => x.classList.toggle('active', x === b)); renderBars(); renderTrend(); }));
     renderBars(); renderTrend();
