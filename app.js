@@ -415,7 +415,9 @@
     $('#searchBody').innerHTML =
       (recent.length ? '<div class="section-title"><h2>Pencarian terakhir</h2><span><a href="#" id="clrRecent" style="color:#CC0000">Hapus</a></span></div><div class="recent">' +
         recent.map((r) => '<button class="chip" data-q="' + esc(r) + '">🕘 ' + esc(r) + '</button>').join('') + '</div>' : '') +
-      empty('cari', 'Mau cari data apa hari ini?', 'Ketik kata kunci seperti tipe motor, nama dealer, area, atau nomor dokumen. Bisa beberapa kata sekaligus, misalnya "vario bogor".');
+      empty('cari', 'Cari data atau tanya apa saja', 'Ketik kata kunci (misal "vario bogor") untuk mencari, atau tulis pertanyaan lalu tekan Enter — AI akan menjawab dari data internal perusahaan.') +
+      '<div class="section-title"><h2>Coba tanyakan</h2></div><div class="recent">' +
+      CONTOH.map((c) => '<button class="chip" data-q="' + esc(c) + '">✨ ' + esc(c) + '</button>').join('') + '</div>';
     $$('#searchBody [data-q]').forEach((b) => (b.onclick = () => { $('#q').value = b.dataset.q; $('#qClear').classList.remove('hidden'); cari(b.dataset.q, true); }));
     const cr = $('#clrRecent'); if (cr) cr.onclick = (e) => { e.preventDefault(); store.del('recent'); renderCariAwal(); };
   }
@@ -433,8 +435,14 @@
     return h;
   }
 
+  const CONTOH = ['Dealer mana capaian sales terendah bulan ini?', 'Berapa total actual sales Desember?', 'Bandingkan unit entry Banjarmasin dan Banjarbaru'];
+  const POLA_TANYA = /\?\s*$|^(apa|apakah|berapa|siapa|mana|dimana|kapan|bagaimana|gimana|kenapa|mengapa|bandingkan|jelaskan|rangkum|ringkas|tolong|analisa|analisis|tampilkan|sebutkan)\b/i;
+  const isTanya = (q) => POLA_TANYA.test(q) || q.trim().split(/\s+/).length >= 5;
+  const aiAktif = () => DEMO || !!(S.meta && S.meta.aiAktif);
+
   async function cari(q, simpan) {
     q = String(q || '').trim();
+    const tanyaAI = simpan === true && aiAktif() && isTanya(q);
     S.q = q;
     if (S.searchCtl) S.searchCtl.abort();
     if (q.length < 2) { if (!q) renderCariAwal(); return; }
@@ -447,7 +455,8 @@
       const r = await api('search', { q: q, dept: S.dept }, { signal: ctl.signal, timeout: 15000 });
       if (ctl.signal.aborted || S.q !== q) return;
       if (simpan !== false) simpanRecent(q);
-      renderHasil(q, r.data, (performance.now() - t0) / 1000);
+      renderHasil(q, r.data, (performance.now() - t0) / 1000, tanyaAI);
+      if (tanyaAI) analisaCari(q);
     } catch (e) {
       if (e.name === 'AbortError') return;
       body.innerHTML = empty('error', 'Pencarian gagal', e.message, '<button class="btn btn-primary" id="cRetry">Coba lagi</button>');
@@ -455,19 +464,47 @@
     }
   }
 
-  function renderHasil(q, d, detik) {
+  /* Angka dari teks: "1.234.567", "Rp 1.234", "12,5", "1,234" */
+  function angka(x) {
+    let t = String(x || '').replace(/[^\d,.\-]/g, '');
+    if (!t) return NaN;
+    if (t.indexOf(',') > -1 && t.indexOf('.') > -1) t = t.lastIndexOf(',') > t.lastIndexOf('.') ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
+    else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+    else if (/^-?\d{1,3}(,\d{3})+$/.test(t)) t = t.replace(/,/g, '');
+    else t = t.replace(',', '.');
+    return parseFloat(t);
+  }
+  /* Kolom berpasangan "Target X" + "Actual X" -> capaian X (sama seperti dashboard) */
+  function capaianBaris(kolom, data) {
+    const out = [];
+    kolom.forEach((k, i) => {
+      const m = /^target\s+(.+)$/i.exec(k.trim());
+      if (!m) return;
+      const j = kolom.findIndex((x) => x.trim().toLowerCase() === ('actual ' + m[1]).toLowerCase());
+      if (j < 0) return;
+      const t = angka(data[i]), a = angka(data[j]);
+      if (!(t > 0) || isNaN(a)) return;
+      out.push({ nama: m[1], p: a / t * 100 });
+    });
+    return out;
+  }
+
+  function renderHasil(q, d, detik, tanyaAI) {
     const body = $('#searchBody');
     const kata = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const aiOn = DEMO || (S.meta && S.meta.aiAktif);
+    const aiOn = aiAktif();
     let h = '';
     if (d.masalah && d.masalah.length) h += '<div class="warnbox">⚠️ Sebagian sumber tidak terbaca: ' + esc(d.masalah.join('; ')) + '</div>';
     if (!d.total) {
-      body.innerHTML = h + empty('kosong', 'Tidak ditemukan', 'Tidak ada data yang cocok dengan "' + q + '". Coba kata yang lebih umum, periksa ejaan, atau pilih "Semua departemen".');
+      body.innerHTML = h + '<div id="aiCariBox"></div>' + (tanyaAI ? '' : empty('kosong', 'Tidak ditemukan', 'Tidak ada data yang cocok dengan "' + q + '". Coba kata yang lebih umum, periksa ejaan, atau pilih "Semua departemen".' + (aiOn ? ' Bisa juga minta AI membaca seluruh data.' : ''),
+        aiOn ? '<button class="btn btn-primary" id="aiCari">✨ Tanya AI</button>' : ''));
+      const ab0 = $('#aiCari'); if (ab0) ab0.onclick = () => analisaCari(q);
       return;
     }
-    h += '<div class="result-meta"><span><b style="color:#1C1C1E">' + nf.format(d.total) + '</b> hasil · ' + detik.toFixed(1).replace('.', ',') + ' detik</span>' +
-      (aiOn ? '<button class="chip" id="aiCari" style="border-color:#CC0000;color:#CC0000">✨ Analisa AI</button>' : '') + '</div>' +
-      '<div id="aiCariBox"></div>';
+    h += '<div class="result-meta"><span><b style="color:#1C1C1E">' + nf.format(d.total) + '</b> ' + (d.longgar ? 'data mendekati' : 'hasil') + ' · ' + detik.toFixed(1).replace('.', ',') + ' detik</span>' +
+      (aiOn && !tanyaAI ? '<button class="chip" id="aiCari" style="border-color:#CC0000;color:#CC0000">✨ Tanya AI</button>' : '') + '</div>' +
+      '<div id="aiCariBox"></div>' +
+      (d.longgar ? '<p class="muted small" style="margin:-4px 4px 10px">Tidak ada yang cocok persis, ini data yang paling mendekati.</p>' : '');
     h += d.hasil.map((x, i) => {
       const pas = x.kolom.map((k, j) => ({ k: k, v: x.data[j] })).filter((o) => o.v !== '');
       const judul = pas.slice(0, 2).map((o) => o.v).join(' · ');
@@ -476,6 +513,7 @@
       return '<article class="result" data-i="' + i + '" style="animation-delay:' + Math.min(i, 10) * 30 + 'ms">' +
         '<div class="result-top"><span class="tag">' + esc(x.dept) + '</span><span class="tag dark">' + esc(x.tab) + ' · baris ' + x.baris + '</span></div>' +
         '<div class="result-title">' + highlight(judul, kata) + '</div>' +
+        (() => { const cp = capaianBaris(x.kolom, x.data); return cp.length ? '<div class="cap-row">' + cp.map((c) => '<span class="cap ' + level(c.p) + '">' + esc(c.nama) + ' ' + pctTxt(c.p) + '</span>').join('') + '</div>' : ''; })() +
         '<dl class="kv">' + ringkas.map((o) => '<dt>' + esc(o.k) + '</dt><dd>' + highlight(o.v, kata) + '</dd>').join('') + '</dl>' +
         (sisa > 0 ? '<div class="more">Lihat ' + sisa + ' kolom lainnya ▾</div>' : '') +
         '</article>';
@@ -500,11 +538,18 @@
 
   async function analisaCari(q) {
     const box = $('#aiCariBox');
-    box.innerHTML = '<div class="ai-card ai-inline"><div class="ai-head"><div class="ai-dot">✨</div>Analisa AI</div><div class="ai-text"><div class="loading-row" style="color:#fff;justify-content:flex-start;padding:8px 0"><div class="spinner"></div> AI sedang membaca hasil pencarian…</div></div></div>';
+    if (!box) return;
+    const ab = $('#aiCari'); if (ab) ab.remove();
+    box.innerHTML = '<div class="ai-card ai-inline"><div class="ai-head"><div class="ai-dot">✨</div>Jawaban AI</div><div class="ai-text"><div class="loading-row" style="color:#fff;justify-content:flex-start;padding:8px 0"><div class="spinner"></div> AI sedang membaca data internal…</div></div></div>';
     try {
-      const r = await api('ai', { mode: 'search', q: q }, { timeout: 45000 });
+      const r = await api('ai', { mode: 'search', q: q }, { timeout: 60000 });
       if (S.q !== q) return;
-      box.innerHTML = '<div class="ai-card ai-inline"><div class="ai-head"><div class="ai-dot">✨</div>Analisa AI · "' + esc(q) + '"</div><div class="ai-text">' + md(r.data.teks) + '</div></div>';
+      const d = r.data;
+      box.innerHTML = '<div class="ai-card ai-inline"><div class="ai-head"><div class="ai-dot">✨</div><div>Jawaban AI<div class="small" style="font-weight:500;opacity:.75">' +
+        (d.sumber && d.sumber.length ? 'Dari ' + d.sumber.length + ' tabel internal · ' + nf.format(d.baris || 0) + ' baris dibaca' : 'Dari data internal') + '</div></div></div>' +
+        '<div class="ai-text">' + md(d.teks) + '</div>' +
+        (d.sumber && d.sumber.length ? '<div class="ai-src">' + d.sumber.map((x) => '<span>' + esc(x) + '</span>').join('') + '</div>' : '') +
+        '<div class="ai-note">Jawaban AI bisa keliru — cek kembali angka penting di hasil pencarian di bawah.</div></div>';
     } catch (e) {
       box.innerHTML = '<div class="warnbox">AI belum bisa menjawab: ' + esc(e.message) + '</div>';
     }
@@ -706,24 +751,32 @@
     const tabel = [
       { dept: 'Sales', tab: 'Penjualan', header: ['Tanggal', 'Area', 'Tipe Motor', 'Pekerjaan', 'Jumlah', 'No. SPK'], rows: penjualan },
       { dept: 'Gudang', tab: 'Stok Unit', header: ['Tipe Motor', 'Warna', 'Dealer', 'Stok', 'Dalam Pengiriman'], rows: stok },
-      { dept: 'Marketing', tab: 'Program Promo', header: ['Program', 'Tipe Motor', 'Benefit', 'Area', 'Periode'], rows: promo }
+      { dept: 'Marketing', tab: 'Program Promo', header: ['Program', 'Tipe Motor', 'Benefit', 'Area', 'Periode'], rows: promo },
+      { dept: 'Performance', tab: 'Performance', header: ['Periode', 'Area', 'Nama Dealer', 'Target Sales', 'Actual Sales', 'Target Unit Entry', 'Actual Unit Entry', 'Target Sales Part', 'Actual Sales Part'],
+        rows: rows.map((r) => [r.p, r.a, r.d, nf.format(r.ts), nf.format(r.as), nf.format(r.tu), nf.format(r.au), nf.format(r.tp), nf.format(r.ap)]) }
     ];
     const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
-    function search(q, dept) {
-      const qn = q.toLowerCase(), kata = qn.split(/\s+/).filter(Boolean);
+    function search(q, dept, longgar) {
+      const qn = q.toLowerCase();
+      const UMUM = ['yang','di','ke','dari','dan','apa','apakah','berapa','siapa','mana','bagaimana','untuk','ini','itu','bulan','paling','tolong'];
+      const kata = longgar ? qn.replace(/[?!.,]/g, ' ').split(/\s+/).filter((k) => k.length > 1 && UMUM.indexOf(k) < 0) : qn.split(/\s+/).filter(Boolean);
       const hit = [];
       tabel.forEach((t) => {
         if (dept && t.dept !== dept) return;
+        const meta = (t.dept + ' ' + t.tab + ' ' + t.header.join(' ')).toLowerCase();
         t.rows.forEach((row, ri) => {
-          const g = row.join(' | ').toLowerCase();
-          if (!kata.every((k) => g.indexOf(k) > -1)) return;
+          const g0 = row.join(' | ').toLowerCase();
+          if (!kata.some((k) => g0.indexOf(k) > -1)) return;
+          const g = g0 + ' | ' + meta;
+          if (longgar ? !kata.some((k) => g.indexOf(k) > -1) : !kata.every((k) => g.indexOf(k) > -1)) return;
           let s = g.indexOf(qn) > -1 ? 3 : 0;
           row.forEach((c) => { c = c.toLowerCase(); kata.forEach((k) => { s += c === k ? 6 : c.indexOf(k) === 0 ? 3 : c.indexOf(k) > -1 ? 1 : 0; }); });
           hit.push({ s: s, dept: t.dept, tab: t.tab, baris: ri + 2, kolom: t.header, data: row });
         });
       });
-      hit.sort((a, b) => b.s - a.s);
+      hit.sort((a, b) => b.s - a.s || b.baris - a.baris);
+      if (!hit.length && !longgar) { const l = search(q, dept, true); l.longgar = l.total > 0; return l; }
       return { total: hit.length, hasil: hit.slice(0, 60), diperbarui: new Date(Date.now() - 4 * 60000).toISOString(), masalah: [] };
     }
     function insight() {
@@ -760,6 +813,11 @@
     function ai(mode, q) {
       if (mode === 'search') {
         const r = search(q, '');
+        if (/sales|dealer|capaian/i.test(q)) {
+          const p = periodes[periodes.length - 1];
+          const ls = rows.filter((x) => x.p === p).map((x) => ({ d: x.d, c: Math.round(x.as / x.ts * 1000) / 10, a: x.as, t: x.ts })).sort((a, b) => a.c - b.c);
+          return { teks: 'Capaian sales terendah bulan ini ada di **' + ls[0].d + '** (' + ls[0].c + '%: ' + ls[0].a + ' dari target ' + ls[0].t + ' unit).\n- Terendah kedua: ' + ls[1].d + ' (' + ls[1].c + '%)\n- Tertinggi: ' + ls[ls.length - 1].d + ' (' + ls[ls.length - 1].c + '%)\nSumber: Sales / Performance\nSaran: (contoh mode demo) fokuskan program penjualan ke ' + ls[0].d + '.', sumber: ['Sales / Performance'], baris: ls.length, waktu: new Date().toISOString() };
+        }
         return { teks: '- Ditemukan **' + r.total + ' baris** yang cocok dengan "' + q + '".\n- Sebagian besar berasal dari departemen **' + (r.hasil[0] ? r.hasil[0].dept : '-') + '**.\n- (Mode demo) Pada aplikasi asli, AI Gemini akan merangkum angka kunci dan pola dari hasil ini.\nSaran: tambahkan nama area pada kata kunci untuk hasil yang lebih spesifik.', waktu: new Date().toISOString() };
       }
       const ins = insight();

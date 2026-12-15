@@ -219,6 +219,9 @@ button, input, select { font: inherit; color: inherit; }
 .kv dt { color: var(--muted); } .kv dd { margin: 0; font-weight: 600; word-break: break-word; }
 .result .more { font-size: 12.5px; color: var(--red); font-weight: 700; margin-top: 8px; }
 mark { background: #FFE1E1; color: inherit; border-radius: 4px; padding: 0 2px; }
+.cap-row { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 8px; }
+.cap { font-size: 12px; font-weight: 800; padding: 4px 9px; border-radius: 8px; }
+.cap.good { background: #E7F6EE; color: var(--good); } .cap.warn { background: #FFF3E0; color: var(--warn); } .cap.bad { background: #FDECEC; color: var(--bad); }
 .recent { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* ---------- AI ---------- */
@@ -231,6 +234,9 @@ mark { background: #FFE1E1; color: inherit; border-radius: 4px; padding: 0 2px; 
 .ai-text p { margin: 6px 0; }
 .ai-card .btn { position: relative; margin-top: 14px; background: #fff; color: var(--red); min-height: 46px; width: 100%; }
 .ai-inline { margin: 0 0 14px; }
+.ai-src { position: relative; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.ai-src span { font-size: 11.5px; font-weight: 700; padding: 4px 9px; border-radius: 8px; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.22); }
+.ai-note { position: relative; font-size: 11.5px; opacity: .7; margin-top: 10px; }
 
 /* ---------- berita ---------- */
 .row-select { margin-top: 2px; }
