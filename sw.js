@@ -4,7 +4,7 @@
    bahkan saat sinyal lemah. Data tetap diambil langsung dari server.
    Setiap kali kamu mengubah file aplikasi, naikkan angka VERSI.
    ===================================================================== */
-const VERSI = 'dp-v1';
+const VERSI = 'dp-v2';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 

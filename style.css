@@ -139,6 +139,16 @@ button, input, select { font: inherit; color: inherit; }
 .hero-filters .select { background-color: rgba(255,255,255,.16); border-color: rgba(255,255,255,.25); color: #fff; min-height: 46px; padding: 10px 38px 10px 14px; font-size: 14px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
 .hero-filters .select option { color: var(--text); }
+.hero-filters.tiga #fPer { grid-column: 1 / -1; }
+.hero-reset { grid-column: 1 / -1; justify-self: start; border: 0; background: rgba(255,255,255,.18); color: #fff; font-weight: 700; font-size: 13px; padding: 8px 14px; border-radius: 999px; cursor: pointer; min-height: 36px; }
+.hero-scope { font-size: 13px; font-weight: 600; opacity: .9; margin-top: 4px; }
+.mode-row { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.mode-row .chip { padding: 7px 14px; min-height: 36px; font-size: 13px; }
+.mode-row .muted { margin-left: auto; }
+.bar-row.tap { cursor: pointer; border-radius: 12px; padding: 6px 8px; margin: -6px -8px; transition: background .2s; }
+.bar-row.tap:active { background: var(--soft); }
+.bar-row.sel { background: #FDECEC; }
+.bar-row .rk { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: var(--soft); color: var(--muted); font-size: 11px; margin-right: 8px; }
 .hero-overall { display: flex; align-items: center; gap: 14px; margin-top: 16px; padding: 14px; border-radius: 18px; position: relative;
   background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.2); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 .hero-overall b { font-size: 28px; font-weight: 800; letter-spacing: -.02em; }

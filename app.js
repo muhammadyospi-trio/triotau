@@ -9,7 +9,7 @@
   const CFG = window.APP_CONFIG || {};
   const DEMO = !CFG.API_URL;
   const KPI = CFG.KPI || [];
-  const VERSI = '1.0.0';
+  const VERSI = '1.1.0';
 
   /* ---------------- alat bantu kecil ---------------- */
   const $ = (s, el) => (el || document).querySelector(s);
@@ -86,7 +86,9 @@
     dash: store.get('dash', null),
     dashAt: store.get('dashAt', 0),
     page: 'dashboard',
-    f: { p: '', a: '' },
+    f: { p: '', a: store.get('fa', ''), d: store.get('fd', '') },
+    barMode: '',
+    barAll: false,
     kpiSel: KPI[0] ? KPI[0].id : '',
     dept: '',
     kat: 'semua',
@@ -237,7 +239,11 @@
     }
     if (!S.f.p || d.periodes.indexOf(S.f.p) === -1) S.f.p = d.periodes[d.periodes.length - 1];
     if (S.f.a && d.areas.indexOf(S.f.a) === -1) S.f.a = '';
-    const rows = d.rows.filter((r) => r.p === S.f.p && (!S.f.a || r.a === S.f.a));
+    const adaDealer = !!(d.dealers && d.dealers.length);
+    const opsiDealer = adaDealer ? dealerDi(S.f.a) : [];
+    if (S.f.d && opsiDealer.indexOf(S.f.d) === -1) S.f.d = '';
+    const rows = d.rows.filter((r) => r.p === S.f.p && cocok(r));
+    const lingkup = S.f.d ? S.f.d + dealerArea(S.f.d) : S.f.a || (adaDealer ? 'Semua area & dealer' : 'Semua area');
     const tot = agregat(rows);
     const caps = KPI.map((k) => pct(tot[k.actual], tot[k.target]));
     const rata = caps.length ? caps.reduce((a, b) => a + b, 0) / caps.length : 0;
@@ -246,10 +252,14 @@
 
     let h = '<div class="hero">' +
       '<div class="hero-top"><div><div class="hero-hi">' + sapa + ', ' + esc((S.nama || '').split(' ')[0]) + ' 👋</div>' +
-      '<div class="hero-title">Performance ' + esc(labelPeriode(S.f.p)) + '</div></div></div>' +
-      '<div class="hero-filters">' +
+      '<div class="hero-title">Performance ' + esc(labelPeriode(S.f.p)) + '</div>' +
+      '<div class="hero-scope">📍 ' + esc(lingkup) + '</div></div></div>' +
+      '<div class="hero-filters' + (adaDealer ? ' tiga' : '') + '">' +
       '<select class="select" id="fPer" aria-label="Periode">' + d.periodes.slice().reverse().map((p) => '<option value="' + esc(p) + '"' + (p === S.f.p ? ' selected' : '') + '>' + esc(labelPeriode(p)) + '</option>').join('') + '</select>' +
       '<select class="select" id="fArea" aria-label="Area"><option value="">Semua area</option>' + d.areas.map((a) => '<option' + (a === S.f.a ? ' selected' : '') + '>' + esc(a) + '</option>').join('') + '</select>' +
+      (adaDealer ? '<select class="select" id="fDealer" aria-label="Dealer"><option value="">Semua dealer</option>' +
+        opsiDealer.map((x) => '<option' + (x === S.f.d ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>' : '') +
+      (S.f.a || S.f.d ? '<button class="hero-reset" id="fReset">✕ Hapus filter</button>' : '') +
       '</div>' +
       '<div class="hero-overall"><div><div class="small">Rata-rata capaian ' + KPI.length + ' KPI</div><b>' + pctTxt(rata) + '</b></div>' +
       '<div style="margin-left:auto;text-align:right" class="small">' + (rata >= 100 ? '🎯 Target tercapai' : 'Kurang ' + pctTxt(100 - rata) + '<br>menuju target') + '</div></div>' +
@@ -272,41 +282,91 @@
         '</div></div>';
     }).join('') + '</div>';
 
-    h += '<div class="section-title"><h2>Capaian per Area</h2><span>' + esc(labelPeriode(S.f.p)) + '</span></div>' +
+    const mode = modeBar();
+    h += '<div class="section-title"><h2 id="barsTitle">Capaian per ' + (mode === 'dealer' ? 'Dealer' : 'Area') + '</h2><span>' + esc(labelPeriode(S.f.p)) + '</span></div>' +
       '<div class="card"><div class="seg" id="kpiSeg">' + KPI.map((k) => '<button data-k="' + k.id + '"' + (k.id === S.kpiSel ? ' class="active"' : '') + '>' + esc(k.label) + '</button>').join('') + '</div>' +
+      (adaDealer ? '<div class="mode-row"><button class="chip' + (mode === 'area' ? ' active' : '') + '" data-m="area">Per area</button><button class="chip' + (mode === 'dealer' ? ' active' : '') + '" data-m="dealer">Per dealer</button><span class="muted small">Ketuk baris untuk memfilter</span></div>' : '') +
       '<div class="bars" id="areaBars"></div></div>';
 
     h += '<div class="section-title"><h2>Tren Capaian</h2><span id="trendLbl"></span></div><div class="card trend" id="trend"></div>';
     body.innerHTML = h;
 
     $('#fPer').onchange = (e) => { S.f.p = e.target.value; renderDashboard(); };
-    $('#fArea').onchange = (e) => { S.f.a = e.target.value; renderDashboard(); };
+    $('#fArea').onchange = (e) => { setFilter(e.target.value, ''); };
+    if ($('#fDealer')) $('#fDealer').onchange = (e) => { setFilter(S.f.a, e.target.value); };
+    if ($('#fReset')) $('#fReset').onclick = () => { S.barMode = ''; setFilter('', ''); };
+    $('.mode-row [data-m]').forEach((b) => (b.onclick = () => { S.barMode = b.dataset.m; S.barAll = false; renderDashboard(); }));
     $('#dashRef').onclick = (e) => { e.preventDefault(); loadDashboard(true); };
     $$('#kpiSeg button').forEach((b) => (b.onclick = () => { S.kpiSel = b.dataset.k; $$('#kpiSeg button').forEach((x) => x.classList.toggle('active', x === b)); renderBars(); renderTrend(); }));
     renderBars(); renderTrend();
     requestAnimationFrame(() => setTimeout(() => $$('.ring .val').forEach((c) => (c.style.strokeDashoffset = c.dataset.off)), 60));
   }
 
+  /* ---- filter area & dealer ---- */
+  function cocok(r) { return (!S.f.a || r.a === S.f.a) && (!S.f.d || r.d === S.f.d); }
+  function dealerDi(area) {
+    const set = {};
+    S.dash.rows.forEach((r) => { if (r.d && (!area || r.a === area)) set[r.d] = 1; });
+    return Object.keys(set).sort((x, y) => x.localeCompare(y, 'id'));
+  }
+  function dealerArea(nama) {
+    const r = S.dash.rows.find((x) => x.d === nama);
+    return r ? ' · ' + r.a : '';
+  }
+  function modeBar() {
+    const adaDealer = !!(S.dash.dealers && S.dash.dealers.length);
+    if (!adaDealer) return 'area';
+    return S.barMode || (S.f.a || S.f.d ? 'dealer' : 'area');
+  }
+  function setFilter(a, dl) {
+    S.f.a = a; S.f.d = dl; S.barAll = false;
+    store.set('fa', a); store.set('fd', dl);
+    renderDashboard();
+  }
+
   function renderBars() {
     const d = S.dash, k = KPI.find((x) => x.id === S.kpiSel) || KPI[0];
-    const list = d.areas.map((a) => {
-      const t = agregat(d.rows.filter((r) => r.p === S.f.p && r.a === a));
-      return { a: a, act: t[k.actual], tgt: t[k.target], p: pct(t[k.actual], t[k.target]) };
-    }).filter((x) => x.tgt > 0 || x.act > 0).sort((x, y) => y.p - x.p);
+    const mode = modeBar();
+    let list;
+    if (mode === 'dealer') {
+      list = dealerDi(S.f.a).map((nama) => {
+        const rs = d.rows.filter((r) => r.p === S.f.p && r.d === nama);
+        const t = agregat(rs);
+        return { key: nama, area: rs[0] ? rs[0].a : '', act: t[k.actual], tgt: t[k.target], p: pct(t[k.actual], t[k.target]) };
+      });
+    } else {
+      list = d.areas.map((a) => {
+        const t = agregat(d.rows.filter((r) => r.p === S.f.p && r.a === a));
+        return { key: a, act: t[k.actual], tgt: t[k.target], p: pct(t[k.actual], t[k.target]) };
+      });
+    }
+    list = list.filter((x) => x.tgt > 0 || x.act > 0).sort((x, y) => y.p - x.p);
+    const pilih = mode === 'dealer' ? S.f.d : S.f.a;
+    const BATAS = 12;
+    const tampil = S.barAll ? list : list.slice(0, BATAS);
     const maks = Math.max(110, ...list.map((x) => x.p));
-    $('#areaBars').innerHTML = list.length ? list.map((x) =>
-      '<div class="bar-row"' + (S.f.a && S.f.a !== x.a ? ' style="opacity:.45"' : '') + '><div class="bar-head"><span>' + esc(x.a) + '</span><span class="c-' + level(x.p) + '">' + pctTxt(x.p) + '</span></div>' +
+    $('#areaBars').innerHTML = list.length ? tampil.map((x, i) =>
+      '<div class="bar-row tap' + (pilih === x.key ? ' sel' : '') + '" data-key="' + esc(x.key) + '"' + (pilih && pilih !== x.key ? ' style="opacity:.45"' : '') + '>' +
+      '<div class="bar-head"><span>' + (mode === 'dealer' ? '<b class="rk">' + (i + 1) + '</b>' : '') + esc(x.key) + '</span><span class="c-' + level(x.p) + '">' + pctTxt(x.p) + '</span></div>' +
       '<div class="bar"><i class="' + (x.p >= 100 ? 'good' : '') + '" data-w="' + (x.p / maks * 100) + '"></i><span class="mark" style="left:' + (100 / maks * 100) + '%"></span></div>' +
-      '<div class="bar-sub">' + fmt(x.act, k.format, true) + ' dari target ' + fmt(x.tgt, k.format, true) + '</div></div>'
-    ).join('') : '<p class="muted center">Tidak ada data area untuk periode ini.</p>';
+      '<div class="bar-sub">' + fmt(x.act, k.format, true) + ' dari target ' + fmt(x.tgt, k.format, true) + (mode === 'dealer' && !S.f.a && x.area ? ' · ' + esc(x.area) : '') + '</div></div>'
+    ).join('') + (list.length > BATAS ? '<button class="btn btn-ghost btn-block" id="barMore">' + (S.barAll ? 'Tampilkan lebih sedikit ▴' : 'Lihat semua ' + list.length + ' ' + (mode === 'dealer' ? 'dealer' : 'area') + ' ▾') + '</button>' : '')
+      : '<p class="muted center">Tidak ada data untuk periode ini.</p>';
+    $$('#areaBars .bar-row').forEach((el) => (el.onclick = () => {
+      const key = el.dataset.key;
+      if (mode === 'dealer') setFilter(S.f.a, S.f.d === key ? '' : key);
+      else setFilter(S.f.a === key ? '' : key, '');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }));
+    const bm = $('#barMore'); if (bm) bm.onclick = () => { S.barAll = !S.barAll; renderBars(); };
     requestAnimationFrame(() => setTimeout(() => $$('#areaBars i').forEach((i) => (i.style.width = i.dataset.w + '%')), 40));
   }
 
   function renderTrend() {
     const d = S.dash, k = KPI.find((x) => x.id === S.kpiSel) || KPI[0];
     const per = d.periodes.slice(-6);
-    const pts = per.map((p) => { const t = agregat(d.rows.filter((r) => r.p === p && (!S.f.a || r.a === S.f.a))); return pct(t[k.actual], t[k.target]); });
-    $('#trendLbl').textContent = k.label + (S.f.a ? ' · ' + S.f.a : ' · semua area');
+    const pts = per.map((p) => { const t = agregat(d.rows.filter((r) => r.p === p && cocok(r))); return pct(t[k.actual], t[k.target]); });
+    $('#trendLbl').textContent = k.label + ' · ' + (S.f.d || S.f.a || 'semua');
     if (per.length < 2) { $('#trend').innerHTML = '<p class="muted center small">Tren muncul setelah ada minimal 2 periode data.</p>'; return; }
     const W = 320, H = 150, pad = 18;
     const lo = Math.min(80, ...pts) - 5, hi = Math.max(110, ...pts) + 5;
@@ -540,7 +600,7 @@
       }).join('') : '<p class="muted small center">Belum ada event terjadwal. Tambahkan di tab "Event".</p>') + '</div>';
 
     if (d.perhatian.length) {
-      h += '<div class="section-title"><h2>Capaian Sales per Area</h2><span>' + esc(labelPeriode(d.periode)) + '</span></div><div class="grid2">' +
+      h += '<div class="section-title"><h2>Capaian Sales per ' + (d.per === 'dealer' ? 'Dealer' : 'Area') + '</h2><span>' + esc(labelPeriode(d.periode)) + '</span></div><div class="grid2">' +
         '<div class="mini"><h4>⚠️ Perlu perhatian</h4>' + d.perhatian.map((x) => '<div class="it"><span>' + esc(x.area) + '</span><b class="c-' + level(x.capaian) + '">' + pctTxt(x.capaian) + '</b></div>').join('') + '</div>' +
         '<div class="mini"><h4>🏆 Terbaik</h4>' + d.terbaik.map((x) => '<div class="it"><span>' + esc(x.area) + '</span><b class="c-' + level(x.capaian) + '">' + pctTxt(x.capaian) + '</b></div>').join('') + '</div></div>';
     }
@@ -618,12 +678,18 @@
     const now = new Date();
     const periodes = [];
     for (let m = 5; m >= 0; m--) { const d = new Date(now.getFullYear(), now.getMonth() - m, 1); periodes.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')); }
+    const DEALER = {
+      'Kabupaten Bogor': ['Dealer Cibinong', 'Dealer Citeureup', 'Dealer Ciawi'],
+      'Kota Bandung': ['Dealer Dago', 'Dealer Buah Batu'],
+      'Kabupaten Bekasi': ['Dealer Cikarang', 'Dealer Tambun', 'Dealer Cibitung'],
+      'Jakarta Selatan': ['Dealer Kemang', 'Dealer Pasar Minggu']
+    };
     const rows = [];
-    periodes.forEach((p, pi) => AREAS.forEach((a) => {
-      const ts = 300 + Math.round(rnd() * 200), tu = 900 + Math.round(rnd() * 300), tp = 4e8 + Math.round(rnd() * 1e8);
+    periodes.forEach((p, pi) => AREAS.forEach((a) => DEALER[a].forEach((dl) => {
+      const ts = 100 + Math.round(rnd() * 80), tu = 300 + Math.round(rnd() * 120), tp = 12e7 + Math.round(rnd() * 5e7);
       const f = 0.82 + pi * 0.025 + rnd() * 0.18;
-      rows.push({ p: p, a: a, ts: ts, as: Math.round(ts * f), tu: tu, au: Math.round(tu * (0.86 + rnd() * 0.25)), tp: tp, ap: Math.round(tp * (0.8 + rnd() * 0.3)) });
-    }));
+      rows.push({ p: p, a: a, d: dl, ts: ts, as: Math.round(ts * f), tu: tu, au: Math.round(tu * (0.86 + rnd() * 0.25)), tp: tp, ap: Math.round(tp * (0.8 + rnd() * 0.3)) });
+    })));
     const penjualan = [];
     for (let i = 0; i < 160; i++) {
       const d = new Date(now); d.setDate(d.getDate() - Math.floor(rnd() * 85));
@@ -664,7 +730,7 @@
       const cnt = (i) => { const o = {}; let tot = 0; penjualan.forEach((r) => { const n = +r[4]; o[r[i]] = (o[r[i]] || 0) + n; tot += n; }); return { o: o, tot: tot }; };
       const top = (c, n) => Object.keys(c.o).map((k) => ({ nama: k, jumlah: c.o[k], persen: Math.round(c.o[k] / c.tot * 1000) / 10 })).sort((a, b) => b.jumlah - a.jumlah).slice(0, n);
       const p = periodes[periodes.length - 1];
-      const list = rows.filter((r) => r.p === p).map((r) => ({ area: r.a, capaian: Math.round(r.as / r.ts * 1000) / 10 })).sort((a, b) => a.capaian - b.capaian);
+      const list = rows.filter((r) => r.p === p).map((r) => ({ area: r.d, capaian: Math.round(r.as / r.ts * 1000) / 10 })).sort((a, b) => a.capaian - b.capaian);
       const tgl = (h) => { const d = new Date(); d.setDate(d.getDate() + h); return d.toISOString().slice(0, 10); };
       return {
         pekerjaan: top(cnt(3), 6), tipe: top(cnt(2), 6), area: top(cnt(1), 5), jumlahData: cnt(3).tot, rentangHari: 90,
@@ -673,7 +739,7 @@
           { tanggal: tgl(13), area: 'Kota Bandung', nama: 'Car Free Day Dago', ket: 'Booth test ride', potensi: 'Sedang' },
           { tanggal: tgl(24), area: 'Kabupaten Bekasi', nama: 'Job Fair Kawasan Industri', ket: 'Ribuan pekerja pabrik', potensi: 'Tinggi' }
         ],
-        perhatian: list.slice(0, 2), terbaik: list.slice(-2).reverse(), periode: p, catatan: []
+        perhatian: list.slice(0, 3), terbaik: list.slice(-3).reverse(), periode: p, per: 'dealer', catatan: []
       };
     }
     function news(area, kat) {
@@ -704,7 +770,7 @@
         await delay(action === 'ai' ? 1400 : 250 + Math.random() * 350);
         if (action === 'login') return { ok: true, nama: 'Pengguna Demo', meta: { app: CFG.NAMA_APP || 'DataPintar', depts: tabel.map((t) => t.dept), areas: AREAS, areaDefault: AREAS[0], aiAktif: true } };
         if (action === 'meta') return { ok: true, data: { app: CFG.NAMA_APP || 'DataPintar', depts: tabel.map((t) => t.dept), areas: AREAS, areaDefault: AREAS[0], aiAktif: true } };
-        if (action === 'dashboard') return { ok: true, data: { rows: rows, periodes: periodes, areas: AREAS, diperbarui: new Date(Date.now() - 3 * 60000).toISOString() } };
+        if (action === 'dashboard') return { ok: true, data: { rows: rows, periodes: periodes, areas: AREAS, dealers: [].concat(...Object.values(DEALER)).sort(), diperbarui: new Date(Date.now() - 3 * 60000).toISOString() } };
         if (action === 'search') return { ok: true, data: search(b.q, b.dept) };
         if (action === 'news') return { ok: true, data: news(b.area, b.kategori) };
         if (action === 'insight') return { ok: true, data: insight() };
